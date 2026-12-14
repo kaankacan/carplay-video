@@ -1,0 +1,7 @@
+include:
+  - project.yml
+targets:
+  CarPlayVideo:
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: Config/App-CarPlay.entitlements

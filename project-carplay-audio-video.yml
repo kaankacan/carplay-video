@@ -1,0 +1,7 @@
+include:
+  - project-carplay-audio.yml
+targets:
+  CarPlayVideo:
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: Config/App-CarPlay-Audio-Video.entitlements

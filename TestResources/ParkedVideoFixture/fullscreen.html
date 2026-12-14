@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>Tam ekran testi hazır</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    body { margin: 0; background: #101010; color: white }
+    button { display: block; box-sizing: border-box; width: 100%; height: 56px; font-size: 20px }
+    #player { width: 100%; background: black }
+    video { display: block; width: 100%; height: min(50vh, 320px); object-fit: contain }
+    #player:fullscreen, #player:-webkit-full-screen { width: 100vw; height: 100vh }
+    #player:fullscreen video, #player:-webkit-full-screen video { width: 100%; height: 100% }
+  </style>
+</head>
+<body>
+  <button id="play">Videoyu başlat</button>
+  <button id="element" disabled>Öğeyi tam ekran yap</button>
+  <button id="native" disabled>Yerel oynatıcıyı büyüt</button>
+  <div id="player"><video id="clip" muted playsinline preload="auto" src="fullscreen-long.mp4"></video></div>
+  <script>
+    (() => {
+      const video = document.getElementById('clip');
+      const player = document.getElementById('player');
+      const parent = video.parentNode;
+      let phase = 'ready';
+      let mode = null;
+      let failure = null;
+      let baseline = null;
+      let lastTime = 0;
+      let playedTime = 0;
+      let validCallbacks = 0;
+      let lastCallbackTime = -1;
+      let playCalls = 0;
+      let source = null;
+      let fullscreenProof = null;
+      let entryBaseline = null;
+      let timeWentBackward = false;
+      const events = [];
+      const milestones = [];
+      let poll = null;
+      let watchdog = null;
+
+      function actualFullscreen() {
+        return mode === 'element'
+          ? (document.fullscreenElement || document.webkitFullscreenElement) === player
+          : video.webkitDisplayingFullscreen === true;
+      }
+
+      function metrics() {
+        const current = video.currentTime;
+        let delta = current - lastTime;
+        if (source && delta < -0.25) timeWentBackward = true;
+        if (delta > 0) playedTime += delta;
+        lastTime = current;
+        const quality = video.getVideoPlaybackQuality?.();
+        return {
+          at: performance.now(), playedTime, time: current, duration: video.duration,
+          presented: quality ? quality.totalVideoFrames - quality.droppedVideoFrames : null,
+          decoded: video.webkitDecodedFrameCount ?? null, callbacks: validCallbacks,
+          paused: video.paused, width: video.videoWidth, height: video.videoHeight,
+          ready: video.readyState, error: video.error?.code ?? 0,
+          fullscreen: actualFullscreen(), playCalls, timeWentBackward,
+          ended: video.ended, seeking: video.seeking, loop: video.loop,
+          rate: video.playbackRate, presentation: video.webkitPresentationMode ?? null,
+          visibility: document.visibilityState
+        };
+      }
+
+      function progress(now, since, seconds) {
+        if (!since || now.paused || now.error || now.width <= 0 || now.height <= 0 || now.ready < 2) return false;
+        const frames = ['presented', 'decoded', 'callbacks'].some(key =>
+          Number.isFinite(now[key]) && Number.isFinite(since[key]) && now[key] - since[key] >= 3);
+        return now.playedTime - since.playedTime > seconds && frames;
+      }
+
+      const rounded = value => Number.isFinite(value) ? Math.round(value * 1000) / 1000 : null;
+      function compact(state) {
+        if (!state) return null;
+        return { t: rounded(state.time), p: state.paused, fs: state.fullscreen,
+          f: state.presented, cb: state.callbacks, d: rounded(state.duration),
+          ready: state.ready, error: state.error, mode: state.presentation };
+      }
+      function diagnostics(reason = '') {
+        // WKWebView can shorten titles. Keep the decisive fullscreen proof first
+        // and bound the remaining telemetry instead of serializing every snapshot.
+        return JSON.stringify({ mode, phase, proof: fullscreenProof, now: compact(metrics()),
+          playCalls, entry: compact(entryBaseline), base: compact(baseline),
+          reason: reason.slice(0, 90),
+          milestones: milestones.slice(-4),
+          events: events.slice(-2).map(item => [item.type, rounded(item.time), item.paused]) });
+      }
+
+      function fail(reason) {
+        if (phase === 'passed' || failure) return;
+        failure = reason;
+        clearTimeout(watchdog);
+        clearInterval(poll);
+        document.title = 'Tam ekran hatası ' + diagnostics(reason);
+        phase = 'failed';
+        // Return the toolbar when possible so XCTest can report the failure JSON.
+        // This does not resume playback or turn the failed result into a pass.
+        if (actualFullscreen()) {
+          try {
+            const target = mode === 'element' ? document : video;
+            const exit = mode === 'element'
+              ? document.exitFullscreen || document.webkitExitFullscreen
+              : video.webkitExitFullscreen || video.webkitExitFullScreen;
+            if (exit) Promise.resolve(exit.call(target)).catch(() => {});
+          } catch (_) {}
+        }
+      }
+
+      function exitFullscreen() {
+        phase = 'exiting';
+        try {
+          const exit = document.exitFullscreen || document.webkitExitFullscreen;
+          if (!exit) return fail('No public element fullscreen exit API');
+          const result = exit.call(document);
+          Promise.resolve(result).catch(error => fail('Exit: ' + error.name + ': ' + error.message));
+        } catch (error) { fail('Exit: ' + error.name + ': ' + error.message); }
+      }
+
+      function record(event) {
+        if (event?.type) {
+          events.push({ type: event.type, at: performance.now(), time: video.currentTime, paused: video.paused });
+          if (events.length > 16) events.shift();
+          if (event.type !== 'timeupdate') {
+            milestones.push([event.type, rounded(video.currentTime), video.paused]);
+            if (milestones.length > 6) milestones.shift();
+          }
+        }
+        if (phase === 'ready' || phase === 'passed' || phase === 'failed') return;
+        const now = metrics();
+        if (source && (video.currentSrc !== source || document.getElementById('clip') !== video ||
+                       video.parentNode !== parent || playCalls !== 1)) {
+          return fail('Video element, source or initial play operation changed');
+        }
+        if (now.error) return fail('Media error ' + now.error);
+        if (now.timeWentBackward) return fail('The non-looping media timeline unexpectedly moved backwards');
+        if (now.ended) return fail('The long fixture ended before fullscreen and return were proven');
+        if (phase === 'inline-start' && progress(now, baseline, 0.3)) {
+          phase = 'inline-ready';
+          clearTimeout(watchdog);
+          document.title = 'Tam ekran öncesi video oynuyor';
+          document.getElementById('element').disabled = false;
+          document.getElementById('native').disabled = false;
+          return;
+        }
+        if (phase === 'entering' && now.fullscreen) {
+          phase = 'fullscreen';
+          baseline = now;
+        }
+        if (phase === 'fullscreen') {
+          if (!now.fullscreen) return fail('Fullscreen ended before frame progression was proven');
+          // A title update deliberately causes the app to update its native page UI.
+          // It must leave the WKWebView in WebKit's fullscreen hierarchy.
+          document.title = 'Gerçek tam ekran ' + diagnostics();
+          const requiredWallTime = mode === 'native' ? 3000 : 1000;
+          const requiredMediaTime = mode === 'native' ? 2 : 0.5;
+          if (now.at - baseline.at >= requiredWallTime && progress(now, baseline, requiredMediaTime)) {
+            fullscreenProof = {
+              seconds: rounded(now.playedTime - baseline.playedTime),
+              wallSeconds: rounded((now.at - baseline.at) / 1000),
+              presented: now.presented === null ? null : now.presented - baseline.presented,
+              decoded: now.decoded === null ? null : now.decoded - baseline.decoded,
+              callbacks: now.callbacks - baseline.callbacks
+            };
+            if (mode === 'native') {
+              // This regression covers the user's fullscreen-entry playback issue.
+              // Native dismissal is not claimed: XCTest terminates the app after
+              // observing real fullscreen, multiple seconds and advancing frames.
+              phase = 'passed';
+              clearInterval(poll);
+              clearTimeout(watchdog);
+              document.title = 'Yerel tam ekran oynatma geçti ' + JSON.stringify({
+                fullscreen: fullscreenProof, now: compact(now), playCalls,
+                scope: 'native-fullscreen-playback-only'
+              });
+              return;
+            }
+            exitFullscreen();
+          }
+          return;
+        }
+        if (phase === 'exiting' && !now.fullscreen) {
+          phase = 'inline-return';
+          baseline = now;
+          document.title = 'Tam ekrandan dönüldü';
+          return;
+        }
+        if (phase === 'inline-return' && !now.fullscreen && progress(now, baseline, 0.3)) {
+          phase = 'passed';
+          clearInterval(poll);
+          clearTimeout(watchdog);
+          document.title = 'Öğe tam ekran ve dönüş geçti ' + JSON.stringify({ fullscreen: fullscreenProof,
+            inlineSeconds: rounded(now.playedTime - baseline.playedTime),
+            returnPlayback: 'continued', playCalls });
+        }
+      }
+
+      function frame(now, metadata) {
+        if (metadata.mediaTime !== lastCallbackTime && metadata.width > 0 && metadata.height > 0) {
+          validCallbacks++;
+          lastCallbackTime = metadata.mediaTime;
+        }
+        record();
+        if (phase !== 'passed' && phase !== 'failed') video.requestVideoFrameCallback(frame);
+      }
+
+      document.getElementById('play').addEventListener('click', event => {
+        if (!event.isTrusted || phase !== 'ready') return;
+        playCalls++;
+        phase = 'starting';
+        lastTime = video.currentTime;
+        baseline = metrics();
+        if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback(frame);
+        poll = setInterval(record, 150);
+        video.play().then(() => {
+          source = video.currentSrc;
+          if (!Number.isFinite(video.duration) || video.duration < 115 || video.loop) {
+            return fail('Expected the generated non-looping 120-second fixture');
+          }
+          phase = 'inline-start';
+          baseline = metrics();
+          record();
+        }).catch(error => fail('Play: ' + error.name + ': ' + error.message));
+        watchdog = setTimeout(() => fail('Initial inline playback timeout'), 18000);
+      }, { once: true });
+
+      function enterFullscreen(kind, event) {
+        if (!event.isTrusted || phase !== 'inline-ready') return;
+        clearTimeout(watchdog);
+        mode = kind;
+        phase = 'entering';
+        entryBaseline = metrics();
+        document.getElementById('element').disabled = true;
+        document.getElementById('native').disabled = true;
+        watchdog = setTimeout(() => fail('Fullscreen entry, frame progression or return timed out'), 45000);
+        try {
+          let result;
+          if (kind === 'element') {
+            const request = player.requestFullscreen || player.webkitRequestFullscreen;
+            if (!request) return fail('No public element fullscreen API');
+            result = request.call(player);
+          } else {
+            const request = video.webkitEnterFullscreen || video.webkitEnterFullScreen;
+            if (!request) return fail('No public native video fullscreen API');
+            result = request.call(video);
+          }
+          Promise.resolve(result).catch(error => fail('Enter: ' + error.name + ': ' + error.message));
+          record();
+        } catch (error) { fail('Enter: ' + error.name + ': ' + error.message); }
+      }
+      document.getElementById('element').addEventListener('click', event => enterFullscreen('element', event));
+      document.getElementById('native').addEventListener('click', event => enterFullscreen('native', event));
+      for (const type of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(type, record);
+      for (const type of ['webkitbeginfullscreen', 'webkitendfullscreen', 'timeupdate', 'playing', 'pause',
+                          'waiting', 'seeking', 'seeked', 'ended', 'durationchange', 'error']) video.addEventListener(type, record);
+      for (const type of ['emptied', 'loadstart']) video.addEventListener(type, () => {
+        if (source) fail('The video reloaded after its initial playback');
+      });
+    })();
+  </script>
+</body>
+</html>

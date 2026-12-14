@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Araç arama denemesi hazır</title>
+  <style>
+    body { margin: 0; background: #151515; color: white; font: 18px system-ui }
+    ytm-mobile-topbar-renderer, header { display: block }
+    button { display: block; box-sizing: border-box; height: 56px; width: 100%; font-size: 20px }
+    p { padding: 16px }
+  </style>
+</head>
+<body>
+  <!-- A local DOM contract fixture, not a copy of or a request to public YouTube. -->
+  <ytm-mobile-topbar-renderer>
+    <header class="mobile-topbar-header"><button class="search-button" aria-label="Search">Search</button></header>
+  </ytm-mobile-topbar-renderer>
+  <p>Arama düğmesi araç klavyesini açmalı.</p>
+  <script>
+    document.querySelector('.search-button').addEventListener('click', event => {
+      if (event.isTrusted) document.title = 'Arama düğmesi yakalanmadı';
+    });
+  </script>
+</body>
+</html>

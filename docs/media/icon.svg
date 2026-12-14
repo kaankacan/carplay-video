@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="A play button formed by the sun above an open road">
+  <defs>
+    <linearGradient id="night" x2="0.25" y2="1"><stop stop-color="#173647"/><stop offset="1" stop-color="#07111f"/></linearGradient>
+    <linearGradient id="horizon" x2="0.4" y2="1"><stop stop-color="#89ffe9"/><stop offset="1" stop-color="#16d3aa"/></linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#night)"/>
+  <path fill="url(#horizon)" d="M154 518a358 358 0 0 1 716 0H731c-48 0-75 6-118 19l-92 29c-56 19-118 19-173 2L154 518Z"/>
+  <path d="M455 285q-25-13-25 16v145q0 30 25 16l137-73q32-16 0-34Z" fill="#0d2431"/>
+  <path d="M152 579c81 26 172 45 290 46L264 808h-88q-24 0-24-25Zm720 0c-81 26-172 45-290 46l178 183h88q24 0 24-25Z" fill="#42e5c2"/>
+  <path d="m503 630-4 59h26l-4-59Zm-9 105-6 73h48l-6-73Z" fill="#e3fffa"/>
+</svg>

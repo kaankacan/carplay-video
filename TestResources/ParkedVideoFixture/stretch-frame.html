@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>Iframe yükleniyor</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    body { margin: 0; background: #ddd }
+    header { box-sizing: border-box; height: 40px; padding: 10px; font: 16px sans-serif }
+    iframe { display: block; border: 0; width: calc(100% - 24px); height: 280px; margin: 12px }
+  </style>
+</head>
+<body style="">
+  <header style="letter-spacing: 0.25px !important; --fixture-preserved:  7">İç içe oynatıcı denemesi</header>
+  <iframe id="player" title="Esnetme test oynatıcısı" allow="autoplay; fullscreen"></iframe>
+  <script>
+    (() => {
+      const frame = document.getElementById('player');
+      const token = 'stretch-' + Date.now() + '-' + Math.random();
+      let latest = null;
+      let original = null;
+      let inlineStyles = null;
+      let complete = false;
+      let connected = false;
+      let handshakeRetry = null;
+      let handshakeTimeout = null;
+      const near = (a, b) => Math.abs(a - b) <= 2;
+      const bounds = () => {
+        const box = frame.getBoundingClientRect();
+        return {x: box.x, y: box.y, width: box.width, height: box.height};
+      };
+      function publish() {
+        if (!latest || complete) return;
+        const box = bounds();
+        if (latest.startsWith('Esnetilmiş video ilerledi')) {
+          // Child media progress alone is insufficient: its embedding frame must fill the parent too.
+          if (!near(box.x, 0) || !near(box.y, 0) || !near(box.width, innerWidth) || !near(box.height, innerHeight)) return;
+        } else if (latest.startsWith('Video boyutu geri döndü')) {
+          if (!original || !near(box.x, original.x) || !near(box.y, original.y) ||
+              !near(box.width, original.width) || !near(box.height, original.height)) return;
+          const changedStyles = inlineStyles.filter(([element, old]) => element.getAttribute('style') !== old)
+            .map(([element, old]) => ({element: element.tagName, id: element.id,
+                                      before: old, after: element.getAttribute('style')}));
+          if (changedStyles.length) {
+            document.title = 'Iframe Esnetme hatası: parent inline styles were not restored ' + JSON.stringify(changedStyles);
+            return;
+          }
+          complete = true;
+          clearInterval(poll);
+        }
+        document.title = 'Iframe ' + latest;
+      }
+      window.addEventListener('message', event => {
+        const data = event.data;
+        if (event.source !== frame.contentWindow || !data || data.channel !== 'CarPlayVideoStretchFixture' ||
+            data.token !== token || typeof data.title !== 'string' || complete) return;
+        if (data.event === 'ready') {
+          connected = true;
+          clearInterval(handshakeRetry);
+          clearTimeout(handshakeTimeout);
+        } else if (data.event !== 'title' || !connected) {
+          return;
+        }
+        latest = data.title;
+        if (latest === 'Esnetme öncesi video oynuyor') {
+          original = bounds();
+          inlineStyles = [...document.querySelectorAll('*')].map(element => [element, element.getAttribute('style')]);
+        }
+        publish();
+      });
+      const poll = setInterval(publish, 100);
+      function requestHandshake() {
+        frame.contentWindow?.postMessage({channel: 'CarPlayVideoStretchFixture', event: 'init', token}, '*');
+      }
+      function beginHandshake() {
+        if (connected || complete) return;
+        clearInterval(handshakeRetry);
+        clearTimeout(handshakeTimeout);
+        requestHandshake();
+        handshakeRetry = setInterval(requestHandshake, 200);
+        handshakeTimeout = setTimeout(() => {
+          complete = true;
+          clearInterval(handshakeRetry);
+          clearInterval(poll);
+          document.title = 'Iframe Esnetme hatası: child fixture did not acknowledge initialization';
+        }, 15000);
+      }
+      // Initialize the loaded document explicitly: WebKit can reset window.name on navigation.
+      // Source + nonce checks protect the bridge without reading cross-origin contentDocument.
+      frame.addEventListener('load', beginHandshake);
+      frame.src = 'stretch.html';
+      window.addEventListener('pagehide', () => {
+        clearInterval(handshakeRetry);
+        clearTimeout(handshakeTimeout);
+        clearInterval(poll);
+      });
+    })();
+  </script>
+</body>
+</html>

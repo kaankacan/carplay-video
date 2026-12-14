@@ -1,0 +1,9 @@
+include:
+  - project-carplay-audio.yml
+targets:
+  CarPlayVideo:
+    settings:
+      base:
+        INFOPLIST_FILE: build/Config/App-Window-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/App-CarPlay-Audio-Video.entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) CARPLAYVIDEO_CARPLAY_AUDIO CARPLAYVIDEO_CARPLAY_WINDOW"

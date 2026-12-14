@@ -1,0 +1,53 @@
+include:
+  - project-carplay.yml
+targets:
+  CarPlayVideo:
+    sources:
+      - path: TestResources/ParkedVideoFixture
+        type: folder
+        buildPhase: resources
+    settings:
+      configs:
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) ParkedVideoFixture"
+  CarPlayVideoCarPlayTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - CarPlayTests
+    dependencies:
+      - target: CarPlayVideo
+      - package: VLCKit
+        product: VLCKit
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "${APP_BUNDLE_ID}.carplaytests"
+        GENERATE_INFOPLIST_FILE: YES
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/CarPlayVideo.app/CarPlayVideo"
+  CarPlayVideoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "${APP_BUNDLE_ID}.uitests"
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: CarPlayVideo
+    dependencies:
+      - target: CarPlayVideo
+schemes:
+  CarPlayVideoPreview:
+    build:
+      targets:
+        CarPlayVideo: all
+        CarPlayVideoCarPlayTests: [test]
+        CarPlayVideoUITests: [test]
+    test:
+      environmentVariables:
+        CARPLAYVIDEO_LIVE_YOUTUBE_WEB_TEST: "${CARPLAYVIDEO_LIVE_YOUTUBE_WEB_TEST}"
+      targets:
+        - CarPlayVideoCarPlayTests
+        - CarPlayVideoUITests

@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>YT kontrol denemesi hazır</title>
+  <style>
+    body { margin: 0; background: #151515; color: white }
+    button { display: block; box-sizing: border-box; height: 56px; width: 100%; font-size: 20px }
+    video { display: block; width: 220px; height: 220px; margin: 16px; object-fit: contain; background: black }
+  </style>
+</head>
+<body>
+  <!-- Local YouTube-shaped controls only; this fixture proves no public-site playback claim. -->
+  <div id="movie_player" class="html5-video-player">
+    <button id="play" class="ytp-play-button" aria-label="Videoyu başlat">Videoyu başlat</button>
+    <button id="fullscreen" class="ytp-fullscreen-button" aria-label="Tam ekran">Tam ekran</button>
+    <video id="clip" muted playsinline loop preload="auto" src="../silent-h264.mp4"></video>
+  </div>
+  <button id="ad">Reklamı etkinleştir</button>
+  <script>
+    (() => {
+      const video = document.getElementById('clip');
+      const player = document.getElementById('movie_player');
+      const play = document.getElementById('play');
+      const ad = document.getElementById('ad');
+      const parent = video.parentNode;
+      const originalStyle = video.getAttribute('style');
+      let source = null;
+      let baseline = null;
+      let original = null;
+      let phase = 'ready';
+      let lastTime = 0;
+      let played = 0;
+      let callbacks = 0;
+      let callbackTime = -1;
+      let playCalls = 0;
+      let requestedPlayCalls = 0;
+      let focusPlayCalls = 0;
+      let clearedAdAt = null;
+      let failed = false;
+      let focusedProof = null;
+      let focusStarted = null;
+
+      const originalPlay = video.play.bind(video);
+      video.play = function () {
+        playCalls++;
+        return originalPlay();
+      };
+
+      function metrics() {
+        let delta = video.currentTime - lastTime;
+        if (delta < 0 && Number.isFinite(video.duration)) delta += video.duration;
+        if (delta > 0) played += delta;
+        lastTime = video.currentTime;
+        const q = video.getVideoPlaybackQuality?.();
+        const box = video.getBoundingClientRect();
+        return {played, at: performance.now(), paused: video.paused, error: video.error?.code ?? 0,
+          ready: video.readyState, width: video.videoWidth, height: video.videoHeight,
+          frames: q ? q.totalVideoFrames - q.droppedVideoFrames : null,
+          decoded: video.webkitDecodedFrameCount ?? null, callbacks,
+          x: box.x, y: box.y, w: box.width, h: box.height, vw: innerWidth, vh: innerHeight,
+          fit: getComputedStyle(video).objectFit};
+      }
+      const near = (a, b) => Math.abs(a - b) <= 2;
+      const fills = s => s.fit === 'fill' && near(s.x, 0) && near(s.y, 0) && near(s.w, s.vw) && near(s.h, s.vh);
+      const restored = s => original && s.fit === original.fit && near(s.x, original.x) &&
+        near(s.y, original.y) && near(s.w, original.w) && near(s.h, original.h) &&
+        video.getAttribute('style') === originalStyle;
+      function progressed(s, from, seconds) {
+        return from && !s.paused && !s.error && s.ready >= 2 && s.width > 0 && s.height > 0 &&
+          s.played - from.played > seconds && ['frames', 'decoded', 'callbacks'].some(key =>
+            Number.isFinite(s[key]) && Number.isFinite(from[key]) && s[key] - from[key] >= 3);
+      }
+      function fail(reason) {
+        if (failed) return;
+        failed = true;
+        document.title = 'YT kontrol hatası ' + JSON.stringify({reason, phase, playCalls, focusStarted, ...metrics()});
+      }
+      function record() {
+        if (failed || phase === 'ready' || phase === 'passed') return;
+        const now = metrics();
+        if (source && (video.currentSrc !== source || video.parentNode !== parent || document.getElementById('clip') !== video)) {
+          return fail('Existing media source or element changed');
+        }
+        if (now.error) return fail('Media error');
+        if (playCalls !== requestedPlayCalls) return fail('Unexpected play action');
+        if (phase === 'inline') {
+          if (now.fit === 'fill') {
+            if (player.classList.contains('ad-showing')) return fail('Known advertisement was automatically expanded');
+            // Hiding the native toolbar and changing pageZoom resize WKWebView in
+            // separate passes. CSS viewport units and innerHeight can briefly
+            // disagree. Bound that transition; never extend its deadline.
+            phase = 'focused'; focusStarted = now; focusPlayCalls = playCalls;
+            baseline = fills(now) ? now : null;
+            return;
+          }
+          if (progressed(now, baseline, 3)) {
+            document.title = player.classList.contains('ad-showing')
+              ? 'YT reklamı sayfada oynuyor'
+              : (clearedAdAt && progressed(now, clearedAdAt, 3)
+                  ? 'YT reklam sonrası sayfada' : 'YT örnek video oynuyor');
+          }
+        } else if (phase === 'focused') {
+          if (player.classList.contains('ad-showing')) return fail('Known advertisement was automatically expanded');
+          if (playCalls !== focusPlayCalls) return fail('Expansion invoked a second play action');
+          if (now.at - focusStarted.at > 8000) return fail('Expanded video did not settle and advance within eight seconds');
+          if (!fills(now)) { baseline = null; return; }
+          if (!baseline || !near(now.vw, baseline.vw) || !near(now.vh, baseline.vh)) {
+            baseline = now;
+            return;
+          }
+          if (now.at - baseline.at >= 600 && progressed(now, baseline, 0.6)) {
+            focusedProof = {seconds: now.played - baseline.played, stableWallSeconds: (now.at - baseline.at) / 1000,
+              width: now.w, height: now.h, viewportWidth: now.vw, viewportHeight: now.vh, fit: now.fit};
+            phase = 'focused-proven';
+            document.title = 'YT video alanı doldu ' + JSON.stringify(focusedProof);
+          }
+        } else if (phase === 'focused-proven' && restored(now)) {
+          phase = 'returning'; baseline = now;
+        } else if (phase === 'returning') {
+          if (!restored(now)) return fail('Original inline position or styles did not remain restored');
+          if (playCalls !== focusPlayCalls) return fail('Restoration invoked play again');
+          if (progressed(now, baseline, 0.4)) {
+            phase = 'passed';
+            document.title = 'YT örnek sayfaya döndü ' + JSON.stringify({focusedProof, playCalls, fit: now.fit});
+          }
+        }
+      }
+      function frame(_, metadata) {
+        if (metadata.mediaTime !== callbackTime && metadata.width > 0 && metadata.height > 0) {
+          callbackTime = metadata.mediaTime; callbacks++;
+        }
+        record();
+        if (!failed && phase !== 'passed') video.requestVideoFrameCallback(frame);
+      }
+      play.addEventListener('click', event => {
+        if (!event.isTrusted || failed) return;
+        if (!video.paused) {
+          video.pause();
+          play.textContent = 'Videoyu başlat'; play.setAttribute('aria-label', 'Videoyu başlat');
+          document.title = 'YT örnek duraklatıldı';
+          return;
+        }
+        if (!original) {
+          original = metrics();
+          if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback(frame);
+        }
+        requestedPlayCalls++;
+        phase = 'inline'; baseline = metrics();
+        video.play().then(() => {
+          source = video.currentSrc;
+          play.textContent = 'Videoyu duraklat'; play.setAttribute('aria-label', 'Videoyu duraklat');
+        }).catch(error => fail('Play: ' + error.name));
+      });
+      document.getElementById('fullscreen').addEventListener('click', event => {
+        if (event.isTrusted) fail('Fullscreen control was not intercepted');
+      });
+      ad.addEventListener('click', event => {
+        if (!event.isTrusted) return;
+        const enabled = player.classList.toggle('ad-showing');
+        ad.textContent = enabled ? 'Reklamı kaldır' : 'Reklamı etkinleştir';
+        if (!enabled) {
+          clearedAdAt = metrics();
+          document.title = 'YT reklam işareti kaldırıldı';
+        }
+      });
+      for (const type of ['timeupdate', 'playing', 'error']) video.addEventListener(type, record);
+      setInterval(record, 150);
+      setTimeout(() => { if (phase !== 'passed') fail('Fixture timed out'); }, 120000);
+    })();
+  </script>
+</body>
+</html>

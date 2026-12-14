@@ -1,0 +1,14 @@
+[
+  {"trigger": {"url-filter": "^https?://([a-z0-9.-]+\\.)?doubleclick\\.net[:/]", "load-type": ["third-party"], "resource-type": ["script", "image", "style-sheet", "raw", "popup", "ping"]}, "action": {"type": "block"}},
+  {"trigger": {"url-filter": "^https?://([a-z0-9.-]+\\.)?googlesyndication\\.com[:/]", "load-type": ["third-party"], "resource-type": ["script", "image", "style-sheet", "raw", "popup", "ping"]}, "action": {"type": "block"}},
+  {"trigger": {"url-filter": "^https?://([a-z0-9.-]+\\.)?googleadservices\\.com[:/]", "load-type": ["third-party"], "resource-type": ["script", "image", "style-sheet", "raw", "popup", "ping"]}, "action": {"type": "block"}},
+  {"trigger": {"url-filter": "^https?://([a-z0-9.-]+\\.)?adnxs\\.com[:/]", "load-type": ["third-party"], "resource-type": ["script", "image", "style-sheet", "raw", "popup", "ping"]}, "action": {"type": "block"}},
+  {"trigger": {"url-filter": "^https?://([a-z0-9.-]+\\.)?adsrvr\\.org[:/]", "load-type": ["third-party"], "resource-type": ["script", "image", "style-sheet", "raw", "popup", "ping"]}, "action": {"type": "block"}},
+  {"trigger": {"url-filter": "^https?://([a-z0-9.-]+\\.)?rubiconproject\\.com[:/]", "load-type": ["third-party"], "resource-type": ["script", "image", "style-sheet", "raw", "popup", "ping"]}, "action": {"type": "block"}},
+  {"trigger": {"url-filter": "^https?://([a-z0-9.-]+\\.)?pubmatic\\.com[:/]", "load-type": ["third-party"], "resource-type": ["script", "image", "style-sheet", "raw", "popup", "ping"]}, "action": {"type": "block"}},
+  {"trigger": {"url-filter": "^https?://([a-z0-9.-]+\\.)?openx\\.net[:/]", "load-type": ["third-party"], "resource-type": ["script", "image", "style-sheet", "raw", "popup", "ping"]}, "action": {"type": "block"}},
+  {"trigger": {"url-filter": "^https?://([a-z0-9.-]+\\.)?criteo\\.com[:/]", "load-type": ["third-party"], "resource-type": ["script", "image", "style-sheet", "raw", "popup", "ping"]}, "action": {"type": "block"}},
+  {"trigger": {"url-filter": "^https?://([a-z0-9.-]+\\.)?criteo\\.net[:/]", "load-type": ["third-party"], "resource-type": ["script", "image", "style-sheet", "raw", "popup", "ping"]}, "action": {"type": "block"}},
+  {"trigger": {"url-filter": "^https?://([a-z0-9.-]+\\.)?adform\\.net[:/]", "load-type": ["third-party"], "resource-type": ["script", "image", "style-sheet", "raw", "popup", "ping"]}, "action": {"type": "block"}},
+  {"trigger": {"url-filter": "^https?://([a-z0-9.-]+\\.)?amazon-adsystem\\.com[:/]", "load-type": ["third-party"], "resource-type": ["script", "image", "style-sheet", "raw", "popup", "ping"]}, "action": {"type": "block"}}
+]

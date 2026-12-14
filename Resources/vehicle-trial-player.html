@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Sessiz klip · Oynat düğmesine dokun.</title>
+  <style>
+    :root { color-scheme: light dark; font: 17px -apple-system, sans-serif }
+    body { margin: 0 }
+    video { display: block; width: 100%; height: min(182px, 68vh); background: black }
+    .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px }
+    button { font: inherit; min-height: 48px; border-radius: 9px }
+  </style>
+</head>
+<body>
+  <div class="controls">
+    <button type="button" id="silent" data-src="silent-h264.mp4">Sessiz klibi oynat</button>
+    <button type="button" id="audio" data-src="playback-demo.mp4">Sesli klibi oynat</button>
+  </div>
+  <video id="clip" muted playsinline preload="auto" src="silent-h264.mp4"></video>
+  <script>
+    const clip = document.getElementById('clip');
+    const silent = document.getElementById('silent');
+    const audio = document.getElementById('audio');
+    const seconds = new Intl.NumberFormat('tr-TR', {minimumFractionDigits: 1, maximumFractionDigits: 1});
+    let selected = silent;
+    let attempt = 0;
+    let playState = '';
+    let frameRequest;
+    let frames = 0;
+    let lastMediaTime = -1;
+    let qualityStart = 0;
+
+    function qualityFrames() {
+      const q = clip.getVideoPlaybackQuality?.();
+      return q ? Math.max(0, q.totalVideoFrames - q.droppedVideoFrames) : 0;
+    }
+    function frame(now, info) {
+      if (info.width > 0 && info.height > 0 && info.mediaTime > lastMediaTime) {
+        frames++;
+        lastMediaTime = info.mediaTime;
+      }
+      frameRequest = clip.requestVideoFrameCallback(frame);
+    }
+    function update() {
+      const name = selected === silent ? 'Sessiz klip' : 'Sesli klip';
+      const time = clip.currentTime;
+      const state = clip.error ? 'Medya hatası ' + clip.error.code :
+        clip.ended ? 'Tamamlandı' : clip.paused ? (attempt ? 'Duraklatıldı' : 'Dokunuş bekleniyor') :
+        clip.readyState < 3 ? 'Yükleniyor' : 'Oynatılıyor';
+      const presented = Math.max(frames, qualityFrames() - qualityStart);
+      let summary = name + ' · ' + state + ' · Konum ' + seconds.format(time) + ' sn · ' + presented + ' kare';
+      if (clip.webkitCurrentPlaybackTargetIsWireless) summary += ' · Kablosuz çıkış etkin';
+      if (playState && (playState !== 'başladı' || (clip.readyState < 3 && !clip.ended) || clip.error)) {
+        const buffered = clip.buffered.length ? clip.buffered.end(clip.buffered.length - 1) : 0;
+        summary += ' · Oynat isteği ' + playState + ' · Hazır ' + clip.readyState + '/4 · Ağ ' + clip.networkState +
+          ' · Kaynak ' + (clip.currentSrc ? 'seçildi' : 'bekliyor') + ' · ' + clip.videoWidth + '×' + clip.videoHeight +
+          ' · Arabellek ' + seconds.format(buffered) + ' sn';
+      }
+      if (document.title !== summary) document.title = summary;
+      for (const button of [silent, audio]) {
+        const label = button === silent ? 'Sessiz klibi' : 'Sesli klibi';
+        const text = label + (button === selected && !clip.paused && !clip.ended ? ' duraklat' : ' oynat');
+        if (button.textContent !== text) button.textContent = text;
+      }
+    }
+    function toggle(event) {
+      if (!event.isTrusted) return;
+      const button = event.currentTarget;
+      if (button === selected && !clip.paused && !clip.ended) {
+        clip.pause();
+        return;
+      }
+      const current = ++attempt;
+      if (button !== selected) {
+        clip.pause();
+        selected = button;
+        clip.defaultMuted = clip.muted = button === silent;
+        clip.src = button.dataset.src;
+        clip.load();
+      }
+      if (frameRequest !== undefined) clip.cancelVideoFrameCallback(frameRequest);
+      frames = 0;
+      lastMediaTime = -1;
+      qualityStart = qualityFrames();
+      if (typeof clip.requestVideoFrameCallback === 'function') frameRequest = clip.requestVideoFrameCallback(frame);
+      playState = 'bekliyor';
+      // Keep the media start in the actual user's click, including when changing audio tracks.
+      clip.play().then(() => {
+        if (attempt === current) { playState = 'başladı'; update(); }
+      }, error => {
+        if (attempt === current) { playState = error.name; update(); }
+      });
+      update();
+    }
+    silent.addEventListener('click', toggle);
+    audio.addEventListener('click', toggle);
+    for (const event of ['loadedmetadata', 'loadeddata', 'timeupdate', 'playing', 'waiting', 'stalled', 'progress',
+                         'pause', 'ended', 'error', 'webkitcurrentplaybacktargetiswirelesschanged']) {
+      clip.addEventListener(event, update);
+    }
+    setInterval(update, 500);
+    update();
+  </script>
+</body>
+</html>

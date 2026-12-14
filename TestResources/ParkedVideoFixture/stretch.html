@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>Esnetme testi hazır</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    body { margin: 0; background: #222; color: white }
+    button { display: block; box-sizing: border-box; width: 100%; height: 56px; font-size: 20px }
+    video { display: block; width: 160px; height: 160px; margin: 16px; object-fit: contain; background: black }
+  </style>
+</head>
+<body>
+  <button id="play">Videoyu başlat</button>
+  <video id="clip" muted playsinline loop preload="auto" src="../silent-h264.mp4"></video>
+  <script>
+    (() => {
+      const video = document.getElementById('clip');
+      const parent = video.parentNode;
+      let phase = 'ready';
+      let failed = false;
+      let playCalls = 0;
+      let source = null;
+      let original = null;
+      let baseline = null;
+      let lastTime = 0;
+      let playedTime = 0;
+      let validCallbacks = 0;
+      let lastCallbackTime = -1;
+      let poll = null;
+      let watchdog = null;
+      let stretchedProof = null;
+      let rewriteStarted = null;
+      let rewriteRecovered = false;
+      let fixtureToken = null;
+
+      window.addEventListener('message', event => {
+        const data = event.data;
+        if (window.parent === window || event.source !== window.parent || !data ||
+            data.channel !== 'CarPlayVideoStretchFixture' || data.event !== 'init' ||
+            typeof data.token !== 'string' || data.token.length < 8 || data.token.length > 200 ||
+            (fixtureToken !== null && fixtureToken !== data.token)) return;
+        fixtureToken = data.token;
+        // A repeated init is safe and republishes current state if an earlier reply was missed.
+        window.parent.postMessage({
+          channel: 'CarPlayVideoStretchFixture', event: 'ready', token: fixtureToken, title: document.title
+        }, '*');
+      });
+
+      function publishTitle(title) {
+        document.title = title;
+        if (window.parent !== window && fixtureToken !== null) {
+          window.parent.postMessage({channel: 'CarPlayVideoStretchFixture', event: 'title', token: fixtureToken, title}, '*');
+        }
+      }
+
+      function metrics() {
+        const current = video.currentTime;
+        let delta = current - lastTime;
+        if (delta < 0 && Number.isFinite(video.duration) && video.duration > 0) delta += video.duration;
+        if (delta > 0) playedTime += delta;
+        lastTime = current;
+        const quality = video.getVideoPlaybackQuality?.();
+        const rect = video.getBoundingClientRect();
+        return {
+          playedTime, time: current, paused: video.paused, error: video.error?.code ?? 0,
+          width: video.videoWidth, height: video.videoHeight, ready: video.readyState,
+          presented: quality ? quality.totalVideoFrames - quality.droppedVideoFrames : null,
+          decoded: video.webkitDecodedFrameCount ?? null, callbacks: validCallbacks,
+          x: rect.x, y: rect.y, rectWidth: rect.width, rectHeight: rect.height,
+          viewportWidth: innerWidth, viewportHeight: innerHeight,
+          fit: getComputedStyle(video).objectFit, playCalls
+        };
+      }
+      const near = (a, b) => Math.abs(a - b) <= 2;
+      const fillsViewport = state => state.fit === 'fill' && near(state.x, 0) && near(state.y, 0) &&
+        near(state.rectWidth, state.viewportWidth) && near(state.rectHeight, state.viewportHeight);
+      const originalBounds = state => original && state.fit === original.fit && near(state.x, original.x) &&
+        near(state.y, original.y) && near(state.rectWidth, original.rectWidth) && near(state.rectHeight, original.rectHeight);
+
+      function progress(now, since, seconds) {
+        if (!since || now.paused || now.error || now.width <= 0 || now.height <= 0 || now.ready < 2) return false;
+        const frames = ['presented', 'decoded', 'callbacks'].some(key =>
+          Number.isFinite(now[key]) && Number.isFinite(since[key]) && now[key] - since[key] >= 3);
+        return now.playedTime - since.playedTime > seconds && frames;
+      }
+      function fail(reason) {
+        if (failed || phase === 'passed') return;
+        failed = true;
+        clearInterval(poll);
+        clearTimeout(watchdog);
+        publishTitle('Esnetme hatası ' + JSON.stringify({ reason, phase, ...metrics() }));
+      }
+      function record() {
+        if (failed || phase === 'ready' || phase === 'passed') return;
+        const now = metrics();
+        if (source && (video.currentSrc !== source || document.getElementById('clip') !== video ||
+                       video.parentNode !== parent || playCalls !== 1)) {
+          return fail('Video element, source or initial play operation changed');
+        }
+        if (now.error) return fail('Media error ' + now.error);
+        if (phase === 'inline-start' && progress(now, baseline, 0.3)) {
+          phase = 'inline-ready';
+          original = now;
+          clearTimeout(watchdog);
+          publishTitle('Esnetme öncesi video oynuyor');
+          return;
+        }
+        if (phase === 'inline-ready' && fillsViewport(now)) {
+          // A responsive player can overwrite its dimensions after being expanded.
+          // Deliberately defeat even the !important declarations once, then require recovery.
+          phase = 'rewrite-recovery';
+          rewriteStarted = performance.now();
+          video.style.setProperty('width', '160px', 'important');
+          video.style.setProperty('height', '160px', 'important');
+          video.style.setProperty('object-fit', 'contain', 'important');
+          watchdog = setTimeout(() => fail('Stretched playback or restoration timed out'), 45000);
+          return;
+        }
+        if (phase === 'rewrite-recovery') {
+          if (!fillsViewport(now)) {
+            if (performance.now() - rewriteStarted > 2000) fail('Responsive player overwrites were not corrected');
+            return;
+          }
+          rewriteRecovered = true;
+          phase = 'stretched';
+          baseline = now;
+        }
+        if (phase === 'stretched') {
+          if (!fillsViewport(now)) return fail('Video stopped filling the viewport before media progression was proven');
+          if (progress(now, baseline, 0.5)) {
+            stretchedProof = { seconds: now.playedTime - baseline.playedTime,
+              width: now.rectWidth, height: now.rectHeight, fit: now.fit, rewriteRecovered };
+            phase = 'stretched-proven';
+            publishTitle('Esnetilmiş video ilerledi ' + JSON.stringify(stretchedProof));
+          }
+          return;
+        }
+        if (phase === 'stretched-proven' && originalBounds(now)) {
+          phase = 'inline-return';
+          baseline = now;
+          publishTitle('Video boyutu geri dönüyor');
+          return;
+        }
+        if (phase === 'inline-return') {
+          if (!originalBounds(now)) return fail('The original video position or dimensions were not retained');
+          if (progress(now, baseline, 0.3)) {
+            phase = 'passed';
+            clearInterval(poll);
+            clearTimeout(watchdog);
+            publishTitle('Video boyutu geri döndü ' + JSON.stringify({
+              stretched: stretchedProof, inlineSeconds: now.playedTime - baseline.playedTime,
+              width: now.rectWidth, height: now.rectHeight, fit: now.fit
+            }));
+          }
+        }
+      }
+      function frame(now, metadata) {
+        if (metadata.mediaTime !== lastCallbackTime && metadata.width > 0 && metadata.height > 0) {
+          validCallbacks++;
+          lastCallbackTime = metadata.mediaTime;
+        }
+        record();
+        if (!failed && phase !== 'passed') video.requestVideoFrameCallback(frame);
+      }
+      document.getElementById('play').addEventListener('click', event => {
+        if (!event.isTrusted || phase !== 'ready') return;
+        playCalls++;
+        phase = 'starting';
+        lastTime = video.currentTime;
+        if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback(frame);
+        poll = setInterval(record, 150);
+        watchdog = setTimeout(() => fail('Initial inline playback timeout'), 18000);
+        // This is the only play() call. Expanding and restoring must retain playback themselves.
+        video.play().then(() => {
+          source = video.currentSrc;
+          phase = 'inline-start';
+          baseline = metrics();
+          record();
+        }).catch(error => fail('Play: ' + error.name + ': ' + error.message));
+      }, { once: true });
+      for (const type of ['timeupdate', 'playing', 'error']) video.addEventListener(type, record);
+      for (const type of ['emptied', 'loadstart']) video.addEventListener(type, () => {
+        if (source) fail('The video reloaded after its initial playback');
+      });
+      publishTitle(document.title);
+    })();
+  </script>
+</body>
+</html>

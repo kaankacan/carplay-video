@@ -1,0 +1,9 @@
+include:
+  - project.yml
+targets:
+  CarPlayVideo:
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: Config/App-CarPlay-Audio.entitlements
+        CARPLAYVIDEO_CARPLAY_DELEGATE: CarAudioSceneDelegate
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) CARPLAYVIDEO_CARPLAY_AUDIO"
