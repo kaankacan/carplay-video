@@ -33,12 +33,16 @@ Choose an iPhone simulator, select a scheme, and press **⌘R**.
 | Feature | How it works | Start here |
 | --- | --- | --- |
 | Browser | WebKit tabs, favorites, site search and video controls | [Browser session](App/Browser/BrowserSession.swift) |
-| Channels | M3U imports from a file or URL, grouped results and favorite channels | [Playlist store](App/IPTV/IPTVStore.swift) |
+| Channels | M3U imports from a file or URL, grouped results, favorites and fullscreen dashboard playback | [Playlist store](App/IPTV/IPTVStore.swift) |
 | Playback | AVPlayer and VLCKit handle native streams. Web video stays in WebKit. | [Playback engine](App/Playback/StreamPlaybackEngine.swift) |
 | Screen sharing | The iPhone requests system consent. The receiver adapts to frame orientation. | [Capture session](App/ScreenCast/ScreenCastSession.swift) |
 | Dashboard | A compact browser, keyboard, channel grid and audio controls | [Dashboard controller](App/CarPlay/Browser/CarWindowBrowserController.swift) |
 
 The interface includes English, Turkish, German, French, Italian, Spanish and Brazilian Portuguese. Use media you have permission to access. The app ships with synthetic test clips and no channel subscriptions.
+
+### Watch a channel in the dashboard preview
+
+Open **TV / IPTV** in **CarDisplay** and select a video channel. The picture stretches to fill the available space without cropping. Tap the picture to show the controls and use the diagonal arrows to restore the original aspect ratio. The small back arrow in the top right stays visible and returns you to the channel list.
 
 ## Use the Swift package
 

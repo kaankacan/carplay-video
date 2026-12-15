@@ -333,35 +333,9 @@ final class CarWindowBrowserController: UIViewController {
         restoreVideoButton?.removeFromSuperview()
         restoreVideoButton = nil
         if stretched, isViewLoaded {
-            // The small disc leaves subtitles and the picture clear. The entire corner accepts taps.
-            let restore = UIButton(type: .custom)
-            restore.accessibilityLabel = String(localized: "Sayfaya dön")
-            restore.accessibilityIdentifier = "carWindow.restoreVideo"
-            restore.addAction(UIAction { [weak self] _ in self?.media.restoreVideo() }, for: .touchUpInside)
-            let disc = UIImageView(image: UIImage(systemName: "chevron.backward",
-                withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)))
-            disc.contentMode = .center
-            disc.tintColor = .white
-            disc.backgroundColor = .black.withAlphaComponent(0.62)
-            disc.layer.cornerRadius = 12
-            disc.layer.borderWidth = 0.6
-            disc.layer.borderColor = UIColor.white.withAlphaComponent(0.32).cgColor
-            disc.translatesAutoresizingMaskIntoConstraints = false
-            restore.addSubview(disc)
-            restore.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(restore)
-            let guide = view.safeAreaLayoutGuide
-            NSLayoutConstraint.activate([
-                restore.topAnchor.constraint(equalTo: guide.topAnchor),
-                restore.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
-                restore.widthAnchor.constraint(equalToConstant: 44),
-                restore.heightAnchor.constraint(equalToConstant: 44),
-                disc.widthAnchor.constraint(equalToConstant: 24),
-                disc.heightAnchor.constraint(equalToConstant: 24),
-                disc.topAnchor.constraint(equalTo: restore.topAnchor, constant: 7),
-                disc.trailingAnchor.constraint(equalTo: restore.trailingAnchor, constant: -8)
-            ])
-            restoreVideoButton = restore
+            restoreVideoButton = CarVideoBackButton.install(
+                in: view, label: String(localized: "Sayfaya dön"), id: "carWindow.restoreVideo"
+            ) { [weak self] in self?.media.restoreVideo() }
         }
         if let browserTab { updatePage(browserTab) }
     }

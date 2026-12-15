@@ -259,6 +259,104 @@ final class StreamPlayerPlaybackTests: XCTestCase {
     }
 
     @MainActor
+    private func observeVLC(_ url: URL, into observation: VLCPlayerObservation) -> [NSObjectProtocol] {
+        [VLCMediaPlayer.stateChangedNotification, VLCMediaPlayer.timeChangedNotification].map { name in
+            // VLC 4's default event delivery runs inline on its event thread. Never make
+            // that thread wait for the main queue while UI polling can enter libVLC.
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in
+                guard let player = note.object as? VLCMediaPlayer else { return }
+                Task { @MainActor [weak observation] in
+                    guard let observation, observation.isActive,
+                          player.media?.url?.standardizedFileURL == url.standardizedFileURL else { return }
+                    observation.player = player
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testParkedChannelFillsScreenAcrossVLCFallbackAndResize() async throws {
+        await StreamPlaybackEngine.retiringPlayer?.value
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("channel.mp4")
+        try FileManager.default.copyItem(at: fixture(), to: url)
+        let observation = VLCPlayerObservation()
+        let observers = observeVLC(url, into: observation)
+        defer {
+            observation.isActive = false
+            observers.forEach { NotificationCenter.default.removeObserver($0) }
+        }
+        var closes = 0
+        let stream = StreamPlayerViewController(url: url, title: "Channel", channelID: "fixture",
+            embeddedCarChannel: true, history: IPTVStore(directory: directory)) { closes += 1 }
+        let window = try mount(stream)
+        defer { stream.stop(); window.isHidden = true; window.rootViewController = nil }
+        stream.view.frame = CGRect(x: 0, y: 80, width: 480, height: 300)
+        stream.view.layoutIfNeeded()
+        let layer = try XCTUnwrap(stream.view.subviews.compactMap { $0.layer as? AVPlayerLayer }.first)
+        let fill = try button("stream.fill", in: stream)
+        let controls = try XCTUnwrap(fill.superview)
+        let back = try button("stream.close", in: stream)
+        try await eventually("Channel did not start with only the back button visible") {
+            layer.isReadyForDisplay && layer.player?.timeControlStatus == .playing && controls.isHidden
+        }
+        XCTAssertFalse(back.isHidden)
+        XCTAssertEqual(layer.videoGravity, .resize)
+        XCTAssertEqual(layer.frame, stream.view.bounds)
+        stream.surfaceTapped()
+        XCTAssertFalse(controls.isHidden)
+        try tap("stream.fill", in: stream)
+        XCTAssertEqual(layer.videoGravity, .resizeAspect)
+        try tap("stream.fill", in: stream)
+        XCTAssertEqual(layer.videoGravity, .resize)
+        let item = try XCTUnwrap(layer.player?.currentItem)
+        NotificationCenter.default.post(name: .AVPlayerItemFailedToPlayToEndTime, object: item)
+        try await eventually("VLC did not fill the channel view after fallback") {
+            guard let player = observation.player, player.hasVideoOut, player.isPlaying else { return false }
+            return player.videoAspectRatio == "48000:30000" && controls.isHidden
+        }
+        let player = try XCTUnwrap(observation.player)
+        let media = try XCTUnwrap(player.media)
+        stream.view.frame.size = CGSize(width: 768, height: 320)
+        stream.view.layoutIfNeeded()
+        let pictures = media.statistics.displayedPictures
+        try await eventually("VLC did not continue displaying frames at the new size", timeout: .seconds(4)) {
+            player.videoAspectRatio == "76800:32000" && media.statistics.displayedPictures > pictures
+        }
+        stream.surfaceTapped()
+        XCTAssertFalse(controls.isHidden)
+        try tap("stream.fill", in: stream)
+        XCTAssertTrue(player.videoAspectRatio?.isEmpty ?? true)
+        try tap("stream.fill", in: stream)
+        XCTAssertEqual(player.videoAspectRatio, "76800:32000")
+        stream.surfaceTapped()
+        XCTAssertTrue(controls.isHidden)
+        XCTAssertFalse(back.isHidden)
+        try tap("stream.close", in: stream)
+        XCTAssertEqual(closes, 1)
+        XCTAssertNil(player.drawable)
+        await StreamPlaybackEngine.retiringPlayer?.value
+    }
+
+    @MainActor
+    func testAudioOnlyAndPhoneChannelsKeepOriginalLayout() throws {
+        let source = try fixture()
+        for audioOnly in [false, true] {
+            let stream = StreamPlayerViewController(url: source, title: "Channel", audioOnly: audioOnly,
+                channelID: "fixture", embeddedCarChannel: audioOnly, onClose: {})
+            defer { stream.stop() }
+            stream.view.frame = CGRect(x: 0, y: 0, width: 480, height: 300)
+            stream.view.layoutIfNeeded()
+            let layer = try XCTUnwrap(stream.view.subviews.compactMap { $0.layer as? AVPlayerLayer }.first)
+            XCTAssertEqual(layer.videoGravity, .resizeAspect)
+            XCTAssertEqual(try button("stream.fill", in: stream).isHidden, audioOnly)
+            XCTAssertLessThan(try button("stream.close", in: stream).frame.maxX, stream.view.bounds.midX)
+        }
+    }
+
+    @MainActor
     func testVLCAlternateEngineDecodesOwnedMP4AndHonorsControlsAndClose() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("CarPlayVideo-VLCTest-" + UUID().uuidString, isDirectory: true)
@@ -271,23 +369,11 @@ final class StreamPlayerPlaybackTests: XCTestCase {
         XCTAssertEqual(MediaLink.engine(for: alias), .vlc)
 
         let observation = VLCPlayerObservation()
-        let center = NotificationCenter.default
-        let observers = [VLCMediaPlayer.stateChangedNotification, VLCMediaPlayer.timeChangedNotification].map { name in
-            // VLC 4's default event delivery runs inline on its event thread. Never make
-            // that thread wait for the main queue while UI polling can enter libVLC.
-            center.addObserver(forName: name, object: nil, queue: nil) { note in
-                guard let player = note.object as? VLCMediaPlayer else { return }
-                Task { @MainActor [weak observation] in
-                    guard let observation, observation.isActive,
-                          player.media?.url?.standardizedFileURL == alias.standardizedFileURL else { return }
-                    observation.player = player
-                }
-            }
-        }
+        let observers = observeVLC(alias, into: observation)
         defer {
             observation.isActive = false
             observation.player = nil
-            observers.forEach { center.removeObserver($0) }
+            observers.forEach { NotificationCenter.default.removeObserver($0) }
             print("CARPLAYVIDEO_STREAM_TEST VLC observers.cleaned")
         }
         var closeCount = 0

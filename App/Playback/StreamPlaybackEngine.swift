@@ -49,6 +49,7 @@ final class StreamPlaybackEngine {
     private let vlcSurface = UIView()
     private var nativePlayer: AVPlayer?
     private var vlcPlayer: VLCMediaPlayer?
+    private var pendingVLCFill = false
     private var vlcAudioProbe: VLCAudioProbe = .finished
     private var observation: NSKeyValueObservation?
     private var nativeFailure: NSObjectProtocol?
@@ -209,6 +210,7 @@ final class StreamPlaybackEngine {
 
     func stop(releaseAudio: Bool = false) {
         vlcAudioProbe = .finished
+        pendingVLCFill = false
         let before = previousAudio
         previousAudio = nil
         let retiringNative = nativePlayer
@@ -280,11 +282,19 @@ final class StreamPlaybackEngine {
 
     func applySizing(fillsScreen: Bool) {
         nativeSurface.playerLayer.videoGravity = fillsScreen ? .resize : .resizeAspect
+        pendingVLCFill = false
         if let player = vlcPlayer, vlcSurface.bounds.width > 0, vlcSurface.bounds.height > 0 {
+            // A live stream may start audio before VLC creates its video output.
+            pendingVLCFill = embeddedCarChannel && fillsScreen && !player.hasVideoOut
             player.videoAspectRatio = fillsScreen
                 ? "\(Int(vlcSurface.bounds.width * 100)):\(Int(vlcSurface.bounds.height * 100))" : nil
             player.scaleFactor = 0
         }
+    }
+
+    func refreshPendingVLCFill() {
+        guard pendingVLCFill, vlcPlayer?.hasVideoOut == true else { return }
+        applySizing(fillsScreen: true)
     }
 
     private func resetNativePlayer() {

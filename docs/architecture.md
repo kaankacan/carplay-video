@@ -27,6 +27,8 @@ The importer has no fixed total file-size or channel-count cutoff. Memory and fr
 
 A browser page owns its WebKit playback. The dashboard controller delegates focus and audio handoff to [CarBrowserMedia](../App/CarPlay/Browser/CarBrowserMedia.swift). Direct links and channels go through the [stream engine](../App/Playback/StreamPlaybackEngine.swift). Keep a single active playback owner during a transition. Test the path from a failed channel to a web video as well as the reverse path.
 
+The [stream controller](../App/Playback/StreamPlayerViewController.swift) starts dashboard video channels in fill mode. The engine applies the selected aspect ratio to AVPlayer and VLCKit, including when VLC creates its video output after audio starts. The browser and channel player share a [back button](../App/Playback/CarVideoBackButton.swift) with a 24-point icon and a 44-point tap target. The browser restores the page. The channel player closes the stream and reveals the existing library.
+
 ## Follow a shared screen
 
 The phone starts capture after the system consent flow. [ScreenCastSession](../App/ScreenCast/ScreenCastSession.swift) owns the capture and session lifetime. [CastPresentation](../Shared/ScreenCast/CastSessionState.swift) decides orientation and sizing from frames and user overrides. The [car view](../App/ScreenCast/ScreenCastViewController.swift) displays the result. Test delayed frames from a previous session and both landscape orientations.

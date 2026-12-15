@@ -99,6 +99,8 @@ WINDOW_TESTS = {
     },
     "StreamPlayerPlaybackTests": {
         "testNativeMP4DisplaysAdvancingFramesAndControlsStopOnChildRemoval",
+        "testParkedChannelFillsScreenAcrossVLCFallbackAndResize",
+        "testAudioOnlyAndPhoneChannelsKeepOriginalLayout",
         "testVLCAlternateEngineDecodesOwnedMP4AndHonorsControlsAndClose",
         "testRapidChannelChangesOnlyStartTheFinalStream",
         "testAudioReleaseIsCancelledByNewOwner",

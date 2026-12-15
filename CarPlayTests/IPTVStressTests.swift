@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 import WebKit
@@ -184,11 +185,26 @@ final class IPTVStressTests: XCTestCase {
             library.collectionView(grid, didSelectItemAt: IndexPath(item: index, section: 0))
             XCTAssertEqual(car.children.compactMap { $0 as? StreamPlayerViewController }.count, 1)
             XCTAssertFalse(grid.isUserInteractionEnabled)
+            car.view.layoutIfNeeded()
+            let stream = try XCTUnwrap(car.children.compactMap { $0 as? StreamPlayerViewController }.first)
+            XCTAssertEqual(stream.view.frame, car.view.safeAreaLayoutGuide.layoutFrame)
+            let layer = try XCTUnwrap(stream.view.subviews.compactMap { $0.layer as? AVPlayerLayer }.first)
+            XCTAssertEqual(layer.frame, stream.view.bounds)
+            XCTAssertEqual(layer.videoGravity, .resize)
             let close = try button("stream.close", car)
+            let safe = stream.view.safeAreaLayoutGuide.layoutFrame
+            XCTAssertEqual(close.frame.size, CGSize(width: 44, height: 44))
+            XCTAssertEqual(close.frame.minY, safe.minY, accuracy: 0.5)
+            XCTAssertEqual(close.frame.maxX, safe.maxX, accuracy: 0.5)
+            // The hit area extends beyond the small icon, even while the channel is loading.
+            let corner = CGPoint(x: close.frame.maxX - 3, y: close.frame.minY + 3)
+            XCTAssertTrue(stream.view.hitTest(corner, with: nil) === close)
             close.sendActions(for: .touchUpInside)
             close.sendActions(for: .touchUpInside)
             XCTAssertFalse(car.children.contains { $0 is StreamPlayerViewController })
             XCTAssertTrue(grid.isUserInteractionEnabled)
+            XCTAssertTrue(library.parent === car)
+            XCTAssertEqual(grid.numberOfItems(inSection: 0), 6000)
         }
         try await Task.sleep(for: .milliseconds(220))
         XCTAssertFalse(car.children.contains { $0 is StreamPlayerViewController })

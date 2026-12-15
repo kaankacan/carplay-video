@@ -13,7 +13,6 @@ final class StreamPlayerViewController: UIViewController, UIGestureRecognizerDel
     private let controls = UIStackView()
     private let status = UILabel()
     private let heading = UILabel()
-    private let closeButton = UIButton(type: .system)
     private let playButton = UIButton(type: .system)
     private let fillButton = UIButton(type: .system)
     private let backward = UIButton(type: .system)
@@ -32,7 +31,7 @@ final class StreamPlayerViewController: UIViewController, UIGestureRecognizerDel
     }
     private var hasStarted = false
     private var requestedPause = false
-    private var fillsScreen = false
+    private var fillsScreen: Bool
     private var ownsAudio = false
     private(set) var activatedCarChannel = false
     private(set) var startupDeadline: ContinuousClock.Instant?
@@ -40,7 +39,9 @@ final class StreamPlayerViewController: UIViewController, UIGestureRecognizerDel
 
     init(url: URL, title: String, audioOnly: Bool = false, channelID: String? = nil,
          embeddedCarChannel: Bool = false, history: IPTVStore? = nil, onClose: @escaping () -> Void) {
-        playback = StreamPlaybackEngine(embeddedCarChannel: embeddedCarChannel && channelID != nil && !audioOnly)
+        let carVideo = embeddedCarChannel && channelID != nil && !audioOnly
+        playback = StreamPlaybackEngine(embeddedCarChannel: carVideo)
+        fillsScreen = carVideo
         self.history = history
         self.url = url
         mediaTitle = title.isEmpty ? MediaLink.displayName(for: url) : String(title.prefix(160))
@@ -67,17 +68,13 @@ final class StreamPlayerViewController: UIViewController, UIGestureRecognizerDel
                 surface.bottomAnchor.constraint(equalTo: view.bottomAnchor)
             ])
         }
-        configureButton(closeButton, symbol: "chevron.backward", label: String(localized: "Geri"), id: "stream.close") { [weak self] in
-            self?.close()
-        }
-        closeButton.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(closeButton)
         heading.text = mediaTitle
         heading.font = .systemFont(ofSize: 14, weight: .semibold)
         heading.textColor = .white
         heading.numberOfLines = 1
         heading.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(heading)
+        installBackButton()
         status.textColor = .white
         status.font = .systemFont(ofSize: 16, weight: .medium)
         status.numberOfLines = 3
@@ -90,8 +87,12 @@ final class StreamPlayerViewController: UIViewController, UIGestureRecognizerDel
         configureButton(forward, symbol: "goforward.15", label: "15 saniye ileri", id: "stream.forward") { [weak self] in self?.seek(by: 15) }
         configureButton(fillButton, symbol: "arrow.up.left.and.arrow.down.right", label: String(localized: "Ekranı doldur"), id: "stream.fill") { [weak self] in
             guard let self else { return }
-            fillsScreen.toggle(); applySizing(); showControls()
+            fillsScreen.toggle()
+            playback.applySizing(fillsScreen: fillsScreen)
+            updateSizingControl()
+            showControls()
         }
+        updateSizingControl()
         configureButton(muteButton, symbol: "speaker.wave.2.fill", label: String(localized: "Sesi kapat"), id: "stream.mute") { [weak self] in
             guard let self else { return }
             playback.isMuted.toggle()
@@ -107,12 +108,6 @@ final class StreamPlayerViewController: UIViewController, UIGestureRecognizerDel
         controls.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(controls)
         NSLayoutConstraint.activate([
-            closeButton.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 7),
-            closeButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 5),
-            closeButton.widthAnchor.constraint(equalToConstant: 34), closeButton.heightAnchor.constraint(equalToConstant: 34),
-            heading.leadingAnchor.constraint(equalTo: closeButton.trailingAnchor, constant: 10),
-            heading.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
-            heading.centerYAnchor.constraint(equalTo: closeButton.centerYAnchor),
             status.centerXAnchor.constraint(equalTo: view.centerXAnchor), status.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             status.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 40),
             status.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -40),
@@ -129,7 +124,42 @@ final class StreamPlayerViewController: UIViewController, UIGestureRecognizerDel
         open()
     }
 
-    override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); applySizing() }
+    private func installBackButton() {
+        let guide = view.safeAreaLayoutGuide
+        let back = String(localized: "Geri")
+        if playback.embeddedCarChannel {
+            let button = CarVideoBackButton.install(in: view, label: back, id: "stream.close") { [weak self] in
+                self?.close()
+            }
+            NSLayoutConstraint.activate([
+                heading.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 12),
+                heading.trailingAnchor.constraint(equalTo: button.leadingAnchor, constant: -8),
+                heading.centerYAnchor.constraint(equalTo: button.centerYAnchor)
+            ])
+        } else {
+            let button = UIButton(type: .system)
+            configureButton(button, symbol: "chevron.backward", label: back, id: "stream.close") { [weak self] in
+                self?.close()
+            }
+            button.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 7),
+                button.topAnchor.constraint(equalTo: guide.topAnchor, constant: 5),
+                button.widthAnchor.constraint(equalToConstant: 34),
+                button.heightAnchor.constraint(equalToConstant: 34),
+                heading.leadingAnchor.constraint(equalTo: button.trailingAnchor, constant: 10),
+                heading.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -12),
+                heading.centerYAnchor.constraint(equalTo: button.centerYAnchor)
+            ])
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        playback.applySizing(fillsScreen: fillsScreen)
+    }
+
     override func willMove(toParent parent: UIViewController?) {
         if parent == nil { stop() }
         super.willMove(toParent: parent)
@@ -285,13 +315,15 @@ final class StreamPlayerViewController: UIViewController, UIGestureRecognizerDel
         let playing = playback.isPlaying
         if playback.hasVLCError { fail(); return }
         if playing {
+            playback.refreshPendingVLCFill()
             if !hasStarted {
                 hasStarted = true
                 startupDeadline = nil
                 playButton.isEnabled = true
                 PlaybackDiagnostics.record(.playing)
                 if let channelID { (history ?? .shared).didPlay(channelID) }
-                showControls()
+                if playback.embeddedCarChannel && !requestedPause { hideControls() }
+                else { showControls() }
             }
             status.isHidden = !audioOnly
             status.text = audioOnly ? String(localized: "Yalnızca ses") + "\n" + mediaTitle : nil
@@ -358,13 +390,16 @@ final class StreamPlayerViewController: UIViewController, UIGestureRecognizerDel
         showControls()
     }
 
-    private func applySizing() {
-        playback.applySizing(fillsScreen: fillsScreen)
+    private func updateSizingControl() {
+        if playback.embeddedCarChannel {
+            let icon = fillsScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+            fillButton.setImage(UIImage(systemName: icon), for: .normal)
+        }
         fillButton.tintColor = fillsScreen ? CarDashboardPalette.accent : .white
         fillButton.accessibilityLabel = fillsScreen ? String(localized: "Orijinal oran") : String(localized: "Ekranı doldur")
     }
 
-    @objc private func surfaceTapped() {
+    @objc func surfaceTapped() {
         if controls.isHidden { showControls() }
         else if !hasFailed && !audioOnly { hideControls() }
     }

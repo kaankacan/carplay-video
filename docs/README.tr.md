@@ -27,6 +27,10 @@ Bir iPhone simülatörü seç. **CarPlayVideo** ile telefon uygulamasını, **Ca
 
 Araç ekranının simülatördeki önizlemesi, gerçek CarPlay bağlantısını doğrulamaz. Araç testleri için [cihaz kurulumunu](device-setup.md) incele.
 
+### Önizlemede kanal izleme
+
+**CarDisplay** içinde **TV / IPTV** bölümünü açıp görüntülü bir kanal seç. Yayın kırpılmadan ekranı dolduracak şekilde esner. Orijinal orana dönmek için görüntüye dokunup çapraz ok simgesine bas. Sağ üstteki küçük geri oku ekranda kalır ve seni kanal listesine döndürür.
+
 ## Swift paketi
 
 `CarVideoCore` kanal listelerini, paylaşılan bağlantıları ve ekran yönü durumunu işler. Üçüncü taraf bağımlılığı yoktur. Örnek kullanımı [ana sayfada](../README.md#use-the-swift-package) bulabilirsin.
